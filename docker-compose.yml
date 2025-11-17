@@ -40,6 +40,24 @@ services:
       - "6379:6379"
     restart: unless-stopped
 
+  # Security Scanner
+  scanner:
+    build:
+      context: ./backend
+      dockerfile: docker/scanner.Dockerfile
+    volumes:
+      - scanner_results:/scans/results
+      - scanner_logs:/scans/logs
+      - /var/run/docker.sock:/var/run/docker.sock
+      - scanner_docker_config:/root/.docker
+    network_mode: bridge
+    privileged: true
+    environment:
+      - DOCKER_CONFIG=/root/.docker
+    restart: unless-stopped
+    profiles:
+      - scanner
+
   # Frontend (served via Caddy)
   ui:
     image: caddy:2
@@ -53,4 +71,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres_data: 
+  postgres_data:
+  scanner_results:
+  scanner_logs:
+  scanner_docker_config:
