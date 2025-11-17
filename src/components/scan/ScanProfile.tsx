@@ -1,48 +1,170 @@
 import React, { useState } from 'react';
 import { Settings, Play, Pause, Square, Zap, Shield, Search } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
 
-const ScanManager: React.FC = () => {
-  const [selectedProfile, setSelectedProfile] = useState('standard');
+interface ScanProfileProps {
+  selectedTarget?: any;
+  onScanStarted?: (scanId: string) => void;
+  onScanStopped?: () => void;
+}
+
+const ScanManager: React.FC<ScanProfileProps> = ({ selectedTarget, onScanStarted, onScanStopped }) => {
+  const [selectedProfile, setSelectedProfile] = useState('misconfigs');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [scanStatus, setScanStatus] = useState('idle'); // idle, running, paused
+  const [currentScanId, setCurrentScanId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const { token } = useAuth();
 
   const profiles = [
     {
-      id: 'quick',
-      name: 'Quick Scan',
-      icon: Zap,
-      description: 'Fast reconnaissance and basic vulnerability detection',
+      id: 'misconfigs',
+      name: 'Misconfigs Scan',
+      icon: Shield,
+      description: 'Surface misconfigurations, outdated packages, exposed services, and Docker Scout image issues',
       duration: '15-30 minutes',
       color: 'text-success'
     },
     {
-      id: 'standard',
-      name: 'Standard Scan',
-      icon: Shield,
-      description: 'Comprehensive vulnerability assessment with exploitation attempts',
-      duration: '1-2 hours',
-      color: 'text-accent'
-    },
-    {
-      id: 'deep',
-      name: 'Deep Scan',
+      id: 'deeper',
+      name: 'Deeper Scan',
       icon: Search,
-      description: 'Thorough penetration test with post-exploitation analysis',
-      duration: '3-6 hours',
+      description: 'Deeper pen test with Docker Scout supply-chain analysis, SQLi, XSS, CSRF, auth abuse detection',
+      duration: '1-3 hours',
       color: 'text-warning'
     }
   ];
 
-  const handleStartScan = () => {
-    setScanStatus('running');
+  const handleStartScan = async () => {
+    if (!selectedTarget || !token) {
+      alert('Please select a target and ensure you are logged in');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const response = await fetch('http://localhost:3001/api/scan/start', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          targetId: selectedTarget.id,
+          profile: selectedProfile
+        })
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        let errorData;
+        try {
+          errorData = JSON.parse(errorText);
+        } catch {
+          throw new Error(errorText || `HTTP ${response.status}: ${response.statusText}`);
+        }
+        throw new Error(errorData.error || 'Failed to start scan');
+      }
+
+      const result = await response.json();
+      setCurrentScanId(result.scanId);
+      setScanStatus('running');
+      onScanStarted?.(result.scanId);
+    } catch (error: any) {
+      console.error('Start scan error:', error);
+      alert(`Failed to start scan: ${error.message}`);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handlePauseScan = () => {
-    setScanStatus('paused');
+  const handlePauseScan = async () => {
+    if (!currentScanId || !token) return;
+
+    try {
+      const response = await fetch(`http://localhost:3001/api/scan/${currentScanId}/pause`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        let errorData;
+        try {
+          errorData = JSON.parse(errorText);
+        } catch {
+          throw new Error(errorText || `HTTP ${response.status}: ${response.statusText}`);
+        }
+        throw new Error(errorData.error || 'Failed to pause scan');
+      }
+
+      setScanStatus('paused');
+    } catch (error: any) {
+      console.error('Pause scan error:', error);
+      alert(`Failed to pause scan: ${error.message}`);
+    }
   };
 
-  const handleStopScan = () => {
-    setScanStatus('idle');
+  const handleResumeScan = async () => {
+    if (!currentScanId || !token) return;
+
+    try {
+      const response = await fetch(`http://localhost:3001/api/scan/${currentScanId}/resume`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        let errorData;
+        try {
+          errorData = JSON.parse(errorText);
+        } catch {
+          throw new Error(errorText || `HTTP ${response.status}: ${response.statusText}`);
+        }
+        throw new Error(errorData.error || 'Failed to resume scan');
+      }
+
+      setScanStatus('running');
+    } catch (error: any) {
+      console.error('Resume scan error:', error);
+      alert(`Failed to resume scan: ${error.message}`);
+    }
+  };
+
+  const handleStopScan = async () => {
+    if (!currentScanId || !token) return;
+
+    try {
+      const response = await fetch(`http://localhost:3001/api/scan/${currentScanId}/stop`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        let errorData;
+        try {
+          errorData = JSON.parse(errorText);
+        } catch {
+          throw new Error(errorText || `HTTP ${response.status}: ${response.statusText}`);
+        }
+        throw new Error(errorData.error || 'Failed to stop scan');
+      }
+
+      setScanStatus('idle');
+      setCurrentScanId(null);
+      onScanStopped?.(); // Notify parent to clear scanId
+    } catch (error: any) {
+      console.error('Stop scan error:', error);
+      alert(`Failed to stop scan: ${error.message}`);
+    }
   };
 
   return (
@@ -50,6 +172,27 @@ const ScanManager: React.FC = () => {
       {/* Scan Manager Section */}
       <div>
         <h2 className="text-xl font-semibold text-white mb-4">Scan Manager</h2>
+        
+        {/* Target Selection Indicator */}
+        {selectedTarget ? (
+          <div className="mb-4 p-3 bg-gray-850 rounded-lg">
+            <div className="flex items-center space-x-2">
+              <div className="w-2 h-2 bg-success rounded-full"></div>
+              <span className="text-sm text-gray-300">
+                Target: {selectedTarget.name} ({selectedTarget.ip})
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="mb-4 p-3 bg-gray-850 rounded-lg">
+            <div className="flex items-center space-x-2">
+              <div className="w-2 h-2 bg-gray-500 rounded-full"></div>
+              <span className="text-sm text-gray-400">
+                No target selected
+              </span>
+            </div>
+          </div>
+        )}
         {/* Scan Profile Selection */}
         <div className="space-y-3 mb-6">
           {profiles.map((profile) => (
@@ -151,10 +294,11 @@ const ScanManager: React.FC = () => {
           {scanStatus === 'idle' && (
             <button
               onClick={handleStartScan}
-              className="flex items-center space-x-2 px-6 py-3 bg-success hover:bg-success/80 text-white rounded-lg font-medium transition-colors"
+              disabled={isLoading || !selectedTarget}
+              className="flex items-center space-x-2 px-6 py-3 bg-success hover:bg-success/80 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Play className="w-4 h-4" />
-              <span>Start Scan</span>
+              <span>{isLoading ? 'Starting...' : 'Start Scan'}</span>
             </button>
           )}
           {scanStatus === 'running' && (
@@ -178,7 +322,7 @@ const ScanManager: React.FC = () => {
           {scanStatus === 'paused' && (
             <>
               <button
-                onClick={handleStartScan}
+                onClick={handleResumeScan}
                 className="flex items-center space-x-2 px-6 py-3 bg-success hover:bg-success/80 text-white rounded-lg font-medium transition-colors"
               >
                 <Play className="w-4 h-4" />

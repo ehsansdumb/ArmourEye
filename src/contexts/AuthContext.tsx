@@ -55,22 +55,45 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   }, []);
 
   const verifyToken = async (tokenToVerify: string) => {
+    // Create abort controller for timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout
+    
     try {
       const response = await fetch('http://localhost:3001/api/auth/verify', {
         headers: {
           'Authorization': `Bearer ${tokenToVerify}`,
         },
+        signal: controller.signal,
       });
+      
+      clearTimeout(timeoutId);
 
       if (!response.ok) {
-        throw new Error('Token verification failed');
+        // Try to get error message from response
+        const errorText = await response.text();
+        let errorData;
+        try {
+          errorData = JSON.parse(errorText);
+        } catch {
+          errorData = { error: errorText || `HTTP ${response.status}` };
+        }
+        throw new Error(errorData.error || 'Token verification failed');
       }
 
       const data = await response.json();
       setUser(data.user);
       setIsAuthenticated(true);
-    } catch (error) {
-      console.error('Token verification failed:', error);
+    } catch (error: any) {
+      clearTimeout(timeoutId);
+      // Check if it's a network error (backend not running)
+      if (error.name === 'TypeError' && error.message.includes('fetch')) {
+        console.error('Token verification failed: Backend server may not be running at http://localhost:3001');
+      } else if (error.name === 'AbortError') {
+        console.error('Token verification failed: Request timeout - backend may be slow or not responding');
+      } else {
+        console.error('Token verification failed:', error.message || error);
+      }
       logout();
     }
   };
